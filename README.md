@@ -1,5 +1,7 @@
 # Gulimall Pro · 谷粒商城
 
+[![Verify storefront](https://github.com/yangmufan/Gulimall-Pro/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/yangmufan/Gulimall-Pro/actions/workflows/verify.yml)
+
 一个可以在本机运行的咖啡商店，演示两个常见的下单问题。多人同时买最后一件商品时，库存如何只扣一次？提交成功却没收到响应时，浏览器如何找回原订单？
 
 **Java 17 · Spring Boot · JDBC · H2 · 原生 JavaScript · Apache-2.0**
