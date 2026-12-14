@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>谷粒咖啡 · Gulimall Pro</title>
+  <link rel="stylesheet" href="store.css">
+  <script defer src="store.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand"><svg width="34" height="34" viewBox="0 0 40 40" aria-hidden="true">
+    <rect width="40" height="40" rx="20" fill="#214e3e"/>
+    <path d="M10 24 Q8 9 27 8 Q15 12 16 23 Q16 29 12 31 Q32 30 30 15 Q28 12 27 11 Q21 14 21 21 Q21 27 14 30 Q16 25 10 24" fill="#fff7de"/>
+  </svg>谷粒咖啡 <span>GULIMALL PRO</span></div>
+  <a class="bag" href="#cart">购物袋 <b id="count">0</b></a>
+</header>
+<main>
+  <section class="hero">
+    <span>GULI &nbsp; / &nbsp; COFFEE ROASTERS</span>
+    <h1>把山野，冲进杯里。</h1>
+    <p>六款产地风味，从一杯手冲开始。</p>
+  </section>
+  <div class="layout">
+    <section aria-label="商品目录">
+      <nav aria-label="分类">
+        <button aria-pressed="true">全部</button>
+        <button aria-pressed="false">咖啡豆</button>
+        <button aria-pressed="false">挂耳包</button>
+      </nav>
+      <div id="products">正在加载商品…</div>
+    </section>
+    <aside id="cart">
+      <div class="row"><h2>购物袋</h2><button id="clear" disabled>清空</button></div>
+      <div id="items"></div>
+      <div class="row total"><span>合计</span><strong id="sum">¥0.00</strong></div>
+      <button id="checkout" disabled>提交演示订单</button>
+      <p class="note">本地演示 · 不收款，不发货</p>
+      <div role="status" id="message"></div>
+      <button id="refresh" hidden>重新加载商品</button>
+      <button id="recent" hidden>查看最近订单</button>
+    </aside>
+  </div>
+</main>
+<dialog aria-labelledby="title">
+  <form method="dialog"><button aria-label="关闭">×</button></form>
+  <h2 id="title">演示订单</h2>
+  <div id="receipt"></div>
+</dialog>
+<template id="product">
+  <article>
+    <div class="photo">
+      <div class="pack" aria-hidden="true"><div>GULI<small>ROASTERS</small><i></i><b></b></div></div>
+      <small class="stock"></small>
+    </div>
+    <h3></h3><p></p>
+    <div class="row"><strong></strong><button class="add">＋</button></div>
+  </article>
+</template>
+</body>
+</html>

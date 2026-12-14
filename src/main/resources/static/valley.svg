@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 250" fill="none">
+  <circle cx="653" cy="95" r="62" fill="#e88950"/>
+  <path d="M175 218Q269 203 373 145T534 121T699 129T920 55V250H175" fill="#d2cd9c"/>
+  <path d="M285 197Q436 86 511 129T696 172T920 91V250H285" fill="#a7b58a"/>
+  <path d="M224 250Q407 146 520 168T709 133T920 108V250" fill="#648c71"/>
+  <path d="M291 250Q414 131 599 206T920 117V250" fill="#396750"/>
+  <path d="M455 250Q637 238 774 179T920 163V250" fill="#214e3e"/>
+  <g stroke="#224f3e" stroke-width="2.2" stroke-linecap="round">
+    <path d="M519 67q12 -2 15 7q3 -10 14 -11M558 47q8 -1 11 5q3 -7 11 -8M502 91q6 -1 10 5q2 -8 10 -9"/>
+  </g>
+  <g stroke="#f5e7bd" opacity=".55">
+    <path d="M563 250Q722 225 806 188T939 172M633 250Q731 233 825 197T944 188M695 250Q747 244 842 207T964 208M768 250Q860 212 934 218"/>
+  </g>
+  <path d="M0 250Q136 219 270 233T534 250" fill="#b3bd91"/>
+</svg>

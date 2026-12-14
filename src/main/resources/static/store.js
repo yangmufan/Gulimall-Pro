@@ -1,0 +1,178 @@
+"use strict";
+const $ = selector => document.querySelector(selector);
+const money = cents => "¥" + (cents / 100).toFixed(2);
+const colors = [
+  ["#ac512e", "#f0daca"], ["#254d42", "#cfddd3"], ["#785337", "#e8dcc5"],
+  ["#8c433d", "#ead5d0"], ["#a36a21", "#f1e1b3"], ["#4d5e85", "#d9deec"]
+];
+const storageKey = "guli-cart-v1";
+let products = [], filter = "全部", busy = false;
+let cart = JSON.parse(sessionStorage.getItem(storageKey) || '{"items":{},"key":null}');
+let lastOrder = sessionStorage.getItem("guli-receipt");
+
+function node(tag, text, className = "") {
+  const el = document.createElement(tag);
+  el.textContent = text;
+  el.className = className;
+  return el;
+}
+
+function change(id, delta) {
+  if (busy) return;
+  const quantity = (cart.items[id] || 0) + delta;
+  if (quantity > 0) cart.items[id] = quantity;
+  else delete cart.items[id];
+  cart.key = null;
+  sessionStorage.setItem(storageKey, JSON.stringify(cart));
+  $("#message").textContent = "";
+  render();
+}
+
+function render() {
+  const catalog = $("#products"), list = $("#items");
+  catalog.replaceChildren();
+  list.replaceChildren();
+  let count = 0, total = 0, shortage = false;
+  for (const p of products) {
+    const quantity = cart.items[p.id] || 0;
+    const full = quantity >= Math.min(99, p.stock);
+    if (filter === "全部" || p.category === filter) {
+      const card = $("#product").content.cloneNode(true);
+      const pack = card.querySelector(".pack");
+      const [color, bg] = colors[(p.id - 1) % colors.length];
+      card.querySelector("article").style.setProperty("--color", color);
+      card.querySelector("article").style.setProperty("--bg", bg);
+      pack.classList.toggle("box", p.category === "挂耳包");
+      pack.querySelector("b").textContent = p.name.split(" · ")[0];
+      card.querySelector(".stock").textContent = p.stock ? "库存 " + p.stock : "已售罄";
+      card.querySelector("h3").textContent = p.name;
+      card.querySelector("p").textContent = p.detail;
+      card.querySelector("strong").textContent = money(p.priceCents);
+      const add = card.querySelector(".add");
+      add.setAttribute("aria-label", "加入购物袋 " + p.name);
+      add.disabled = busy || full;
+      add.onclick = () => change(p.id, 1);
+      catalog.append(card);
+    }
+    if (!quantity) continue;
+    count += quantity;
+    total += quantity * p.priceCents;
+    const row = node("div", "", "step");
+    const minus = node("button", "−"), plus = node("button", "+");
+    minus.setAttribute("aria-label", "减少 " + p.name);
+    plus.setAttribute("aria-label", "增加 " + p.name);
+    minus.disabled = busy;
+    plus.disabled = busy || full;
+    minus.onclick = () => change(p.id, -1);
+    plus.onclick = () => change(p.id, 1);
+    row.append(minus, node("b", quantity), plus, node("span", ""), money(quantity * p.priceCents));
+    list.append(node("b", p.name), row);
+    if (quantity > p.stock && !cart.key) {
+      shortage = true;
+      list.append(node("p", "库存仅剩 " + p.stock + " 件，请调整数量", "sub"));
+    }
+  }
+  if (!count) {
+    list.innerHTML = '<div class="empty"><svg width="62" height="60" viewBox="0 0 62 60" fill="none" aria-hidden="true"><circle cx="31" cy="30" r="30" fill="#f3f0e6"/><path d="M17 23h28l2 25H15zM24 28V18a7 7 0 0 1 14 0v10M26 35q5 7 10 0" stroke="#557365" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>选一款喜欢的咖啡吧</div>';
+  }
+  $("#count").textContent = count;
+  $("#sum").textContent = money(total);
+  $("#checkout").disabled = busy || shortage || !count;
+  $("#checkout").textContent = busy ? "正在提交…" : cart.key ? "重试并确认原订单" : "提交演示订单";
+  $("#clear").disabled = busy || !count;
+  $("#recent").hidden = !lastOrder;
+}
+
+async function load() {
+  try {
+    const response = await fetch("/api/products", {cache: "no-store"});
+    if (!response.ok) throw new Error();
+    products = await response.json();
+    $("#refresh").hidden = true;
+    render();
+  } catch {
+    $("#message").textContent = "无法更新商品，请检查服务后重试。";
+    $("#refresh").hidden = false;
+    $("#checkout").disabled = true;
+  }
+}
+
+function receipt(order) {
+  const panel = $("#receipt");
+  panel.replaceChildren(node("p", "订单号 " + order.id, "sub"));
+  for (const line of order.lines) {
+    const row = node("div", "", "row");
+    row.append(node("span", line.name + " × " + line.quantity), money(line.priceCents * line.quantity));
+    panel.append(row);
+  }
+  panel.append(node("p", "合计 " + money(order.totalCents), "total"),
+    node("p", "演示订单已创建，未产生实际扣款。", "sub"));
+  $("dialog").showModal();
+}
+
+$("#checkout").onclick = async () => {
+  if (busy) return;
+  busy = true;
+  $("#message").textContent = "";
+  render();
+  // Persist before sending so a lost response or reload can reuse the same key.
+  cart.key ??= crypto.randomUUID();
+  sessionStorage.setItem(storageKey, JSON.stringify(cart));
+  const items = Object.entries(cart.items).map(([id, quantity]) => ({productId: Number(id), quantity}));
+  try {
+    const result = await fetch("/api/orders", {
+      method: "POST", headers: {"Content-Type": "application/json", "Idempotency-Key": cart.key},
+      body: JSON.stringify({items}), signal: AbortSignal.timeout(15000)
+    });
+    const data = await result.json();
+    if (!result.ok) {
+      if (result.status === 409 || result.status === 400) {
+        cart.key = null;
+        sessionStorage.setItem(storageKey, JSON.stringify(cart));
+      }
+      $("#message").textContent = data.message || "未能确认订单，请核对商品后重试。";
+      return;
+    }
+    lastOrder = data.id;
+    sessionStorage.setItem("guli-receipt", lastOrder);
+    cart = {items: {}, key: null};
+    sessionStorage.removeItem(storageKey);
+    receipt(data);
+  } catch {
+    $("#message").textContent = "未收到确认，请保持购物袋不变并重试。";
+  } finally {
+    busy = false;
+    render();
+    await load();
+  }
+};
+
+$("#recent").onclick = async () => {
+  try {
+    const response = await fetch("/api/orders/" + lastOrder, {cache: "no-store"});
+    if (!response.ok) throw new Error();
+    receipt(await response.json());
+  } catch {
+    $("#message").textContent = "找不到最近订单，请检查服务是否已重启。";
+  }
+};
+$("#clear").onclick = () => {
+  cart = {items: {}, key: null};
+  sessionStorage.removeItem(storageKey);
+  $("#message").textContent = "";
+  render();
+};
+$("#refresh").onclick = () => {
+  $("#message").textContent = "";
+  load();
+};
+for (const button of document.querySelectorAll("nav button")) {
+  button.onclick = () => {
+    filter = button.textContent;
+    for (const tab of document.querySelectorAll("nav button")) {
+      tab.setAttribute("aria-pressed", String(tab === button));
+    }
+    render();
+  };
+}
+load();

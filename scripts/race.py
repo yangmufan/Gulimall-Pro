@@ -1,0 +1,100 @@
+"""Verify the packaged app on an isolated loopback port. Requires Python 3.9+ and Java 17+."""
+import json
+import re
+import subprocess
+import tempfile
+import threading
+import time
+import uuid
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+ROOT = Path(__file__).resolve().parents[1]
+BUYERS = 16
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def start_server(process, log):
+    deadline = time.monotonic() + 45
+    while time.monotonic() < deadline and process.poll() is None:
+        log.seek(0)
+        match = re.search(rb"Tomcat started on port (\d+)", log.read())
+        if match:
+            return "http://127.0.0.1:" + match[1].decode()
+        time.sleep(0.1)
+    log.seek(0)
+    raise RuntimeError(log.read().decode(errors="replace")[-3000:])
+
+
+def run_race(base, product_id, same_key):
+    barrier = threading.Barrier(BUYERS)
+    shared = uuid.uuid4()
+    payload = json.dumps({"items": [{"productId": product_id, "quantity": 1}]}).encode()
+
+    def buyer(_):
+        key = shared if same_key else uuid.uuid4()
+        request = Request(base + "/api/orders", data=payload,
+                          headers={"Idempotency-Key": str(key), "Content-Type": "application/json"})
+        barrier.wait(timeout=10)
+        try:
+            response = urlopen(request, timeout=20)
+        except HTTPError as error:
+            response = error
+        with response:
+            return response.status, json.load(response)
+
+    def stock():
+        with urlopen(base + "/api/products", timeout=5) as response:
+            return next(p["stock"] for p in json.load(response) if p["id"] == product_id)
+
+    before = stock()
+    if not same_key:
+        require(before == 1, "The last-unit fixture must have stock=1")
+    with ThreadPoolExecutor(max_workers=BUYERS) as pool:
+        results = list(pool.map(buyer, range(BUYERS)))
+    counts = Counter(status for status, _ in results)
+    expected = {201: 1, (200 if same_key else 409): BUYERS - 1}
+    require(counts == expected, f"Expected {expected}, received {counts}")
+    orders = [body for status, body in results if status != 409]
+    require(all(body == orders[0] for body in orders), "Receipts differ")
+    with urlopen(base + "/api/orders/" + orders[0]["id"], timeout=5) as response:
+        require(json.load(response) == orders[0], "Receipt lookup failed")
+    after = stock()
+    require(before - after == 1, f"Expected one deduction, got {before - after}")
+    print("Same key" if same_key else "Last unit", dict(sorted(counts.items())), f"stock {before} -> {after}")
+
+
+def main():
+    jars = list((ROOT / "target").glob("gulimall-pro-*.jar"))
+    require(len(jars) == 1, "Run ./mvnw clean verify before this script")
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "server.log"
+        with path.open("wb") as output, path.open("rb") as log:
+            process = subprocess.Popen([
+                "java", "-jar", str(jars[0]), "--server.port=0", "--server.address=127.0.0.1",
+                "--spring.datasource.url=jdbc:h2:mem:race;LOCK_TIMEOUT=10000",
+            ], cwd=directory, stdout=output, stderr=subprocess.STDOUT)
+            try:
+                base = start_server(process, log)
+                with urlopen(base, timeout=5) as page:
+                    require(b"store.js" in page.read(), "Missing storefront")
+                run_race(base, 6, same_key=False)
+                run_race(base, 1, same_key=True)
+            finally:
+                process.terminate()
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+
+
+if __name__ == "__main__":
+    main()
