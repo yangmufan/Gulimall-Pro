@@ -9,6 +9,7 @@ import dev.gulimall.store.StoreService.Item;
 import dev.gulimall.store.StoreService.Product;
 import dev.gulimall.store.StoreService.Receipt;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
@@ -29,8 +30,12 @@ public class StoreController {
     }
 
     @PostMapping("/orders")
-    public ResponseEntity<Receipt> checkout(@RequestHeader("Idempotency-Key") UUID key,
+    public ResponseEntity<Receipt> checkout(@RequestHeader("Idempotency-Key") List<UUID> keys,
                                             @RequestBody Checkout body) {
+        if (keys.size() != 1 || keys.get(0) == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请只提供一个有效的订单请求编号");
+        }
+        UUID key = keys.get(0);
         try {
             Receipt receipt = store.checkout(key, body.items());
             return ResponseEntity.created(URI.create("/api/orders/" + receipt.id())).body(receipt);

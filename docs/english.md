@@ -16,6 +16,8 @@ curl -i http://127.0.0.1:8080/api/orders \
 
 Product 6 starts with one unit. The first order returns 201 and a receipt with a total of 5900 cents (CNY 59.00). Fetch the path in the Location header to view it again. Repeat the POST with the same key and body to receive the original receipt with status 200. Change the key to a fresh UUID and the next buyer sees 409 because the item is sold out.
 
+Send exactly one `Idempotency-Key` header containing one UUID. Repeated headers or comma-separated keys return 400 before any order is created or stock is deducted.
+
 An order accepts 1–50 distinct product IDs, each with an integer quantity from 1 to 99. Send one JSON object with unique field names. Multiple JSON values, duplicate fields and extra fields such as a client-supplied price return 400 without changing stock or reserving the request key. You can reuse that key after correcting the request.
 
 The server snapshots names and prices at checkout and rolls back the entire transaction if any line fails. A unique key prevents duplicate orders, and the service checks the original quantities before replaying a receipt.

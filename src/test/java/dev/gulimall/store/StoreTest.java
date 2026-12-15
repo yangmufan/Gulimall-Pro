@@ -104,6 +104,29 @@ class StoreTest {
     }
 
     @Test
+    void rejectsMultipleRequestKeysBeforeReservingStock() throws Exception {
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        http.perform(post("/api/orders").header("Idempotency-Key", first.toString(), second.toString())
+                        .contentType(APPLICATION_JSON).content("{\"items\":" + LAST + "}"))
+                .andExpect(status().isBadRequest());
+        assertThat(stock(6)).isOne();
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isZero();
+        order(first, LAST).andExpect(status().isCreated());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "   ", "invalid",
+            "00000000-0000-0000-0000-000000000001,00000000-0000-0000-0000-000000000002"})
+    void rejectsEmptyMalformedOrCombinedRequestKeys(String header) throws Exception {
+        http.perform(post("/api/orders").header("Idempotency-Key", header)
+                        .contentType(APPLICATION_JSON).content("{\"items\":" + LAST + "}"))
+                .andExpect(status().isBadRequest());
+        assertThat(stock(6)).isOne();
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isZero();
+    }
+
+    @Test
     void requiresKeyAndHandlesMissingResources() throws Exception {
         http.perform(post("/api/orders").contentType(APPLICATION_JSON).content("{\"items\":" + LAST + "}"))
                 .andExpect(status().isBadRequest());
