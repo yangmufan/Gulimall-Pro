@@ -85,6 +85,24 @@ class StoreTest {
         assertThat(stock(1)).isEqualTo(12);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"items\":" + LAST + "} {\"items\":" + TWO + "}",
+            "{\"items\":" + LAST + ",\"items\":" + TWO + "}",
+            "{\"items\":[{\"productId\":1,\"quantity\":1,\"quantity\":2}]}"
+    })
+    void ambiguousJsonCannotCreateAnOrderOrConsumeItsKey(String body) throws Exception {
+        UUID key = UUID.randomUUID();
+        http.perform(post("/api/orders").header("Idempotency-Key", key)
+                        .contentType(APPLICATION_JSON).content(body))
+                .andExpect(status().isBadRequest());
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isZero();
+        assertThat(stock(1)).isEqualTo(12);
+        assertThat(stock(5)).isEqualTo(9);
+        assertThat(stock(6)).isEqualTo(1);
+        order(key, LAST).andExpect(status().isCreated());
+    }
+
     @Test
     void requiresKeyAndHandlesMissingResources() throws Exception {
         http.perform(post("/api/orders").contentType(APPLICATION_JSON).content("{\"items\":" + LAST + "}"))
