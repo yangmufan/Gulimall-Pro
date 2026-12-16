@@ -24,7 +24,11 @@ The server snapshots names and prices at checkout and rolls back the entire tran
 
 ## Verify the behavior
 
-Run `./mvnw clean verify` and then `python3 scripts/race.py` (Python 3.9+, no extra packages). The script starts the packaged app on a private loopback port. It checks two races of 16 simultaneous requests each and exits with an error on any unexpected status, receipt or stock count. The [integration suite](../src/test/java/dev/gulimall/store/StoreTest.java) also exercises rollback, validation, price changes and conflicting retries.
+Run `./mvnw clean verify` and then `python3 scripts/race.py` (Python 3.9+, no extra packages). The script starts the packaged app on a private loopback port. It checks two races of 16 simultaneous requests each and exits with an error on any unexpected status, receipt or stock count.
+
+The script also buys the remaining stock of product 3 and closes the first response without reading its body. It retries with the same key and cart after the product sells out. The retry must return 200 and the order identified by the original `Location` header. The script checks the total, stored receipt and final stock.
+
+The [integration suite](../src/test/java/dev/gulimall/store/StoreTest.java) also exercises rollback, validation, price changes and conflicting retries.
 
 ## Limits
 

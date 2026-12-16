@@ -6,7 +6,7 @@
 
 **Java 17 · Spring Boot · JDBC · H2 · 原生 JavaScript · Apache-2.0**
 
-A small, runnable checkout reference for Java developers. Start the store with `./mvnw spring-boot:run`, or run `./mvnw clean verify` followed by `python3 scripts/race.py` to reproduce two concurrent checkout scenarios over HTTP. See the [English guide](docs/english.md).
+A small, runnable checkout reference for Java developers. Start the store with `./mvnw spring-boot:run`, or run `./mvnw clean verify` followed by `python3 scripts/race.py` to test concurrent checkout and receipt recovery over HTTP. See the [English guide](docs/english.md).
 
 ## 在本机试一次
 
@@ -26,7 +26,7 @@ Windows PowerShell 使用 `.\mvnw.cmd spring-boot:run`。打开 [本地店铺](h
 
 > 这是本地教学项目。默认只监听 127.0.0.1，订单和库存保存在内存中，重启会重置。购物袋与最近订单号保存在当前标签页。没有用户鉴权、真实支付和物流，请勿直接部署在公网或输入个人资料。
 
-## 用真实请求复现并发行为
+## 用真实请求验证并发下单和回执丢失后的重试
 
 ~~~sh
 ./mvnw clean verify
@@ -39,6 +39,8 @@ python3 scripts/race.py
 | --- | --- | --- |
 | 每个买家使用独立请求编号，争抢最后一件 | 1 次 201，15 次 409 | 1 → 0 |
 | 同一个购物袋使用相同编号重试 | 1 次 201，15 次 200，所有回执相同 | 12 → 11 |
+
+脚本还会买完「山谷」的剩余库存，在读取首笔订单的响应正文前关闭连接，再用相同的请求编号和购物袋重试。即使商品已售罄，服务也应返回 200。脚本会将订单号与第一次响应的 `Location` 对照，核对金额、回执和库存。
 
 这组断言只覆盖示例数据和单实例 H2 环境。它验证订单结果与库存变化，不能据此推断生产环境吞吐量。[脚本](scripts/race.py)和[集成测试](src/test/java/dev/gulimall/store/StoreTest.java)均由 [GitHub Actions](.github/workflows/verify.yml) 在推送及拉取请求时执行。
 

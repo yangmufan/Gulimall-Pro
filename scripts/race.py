@@ -33,15 +33,47 @@ def start_server(process, log):
     raise RuntimeError(log.read().decode(errors="replace")[-3000:])
 
 
+def product(base, product_id):
+    with urlopen(base + "/api/products", timeout=5) as response:
+        return next(p for p in json.load(response) if p["id"] == product_id)
+
+
+def checkout_request(base, product_id, quantity, key):
+    payload = json.dumps({"items": [{"productId": product_id, "quantity": quantity}]}).encode()
+    return Request(base + "/api/orders", data=payload,
+                   headers={"Idempotency-Key": str(key), "Content-Type": "application/json"})
+
+
+def retry_without_receipt(base, product_id):
+    item = product(base, product_id)
+    quantity = item["stock"]
+    require(quantity > 0, "Lost receipt test needs an in-stock product")
+    key = uuid.uuid4()
+
+    # Retain the Location header only for verification. Close without reading the receipt.
+    with urlopen(checkout_request(base, product_id, quantity, key), timeout=5) as response:
+        require(response.status == 201, "Initial checkout did not create an order")
+        location = response.headers["Location"]
+    require(product(base, product_id)["stock"] == 0, "Expected a sold-out product before retry")
+
+    with urlopen(checkout_request(base, product_id, quantity, key), timeout=5) as response:
+        require(response.status == 200, "Retry did not replay the order")
+        receipt = json.load(response)
+    require(location == "/api/orders/" + receipt["id"], "Retry returned a different order")
+    require(receipt["totalCents"] == quantity * item["priceCents"], "Incorrect retry total")
+    with urlopen(base + location, timeout=5) as response:
+        require(json.load(response) == receipt, "Replay differs from the stored receipt")
+    require(product(base, product_id)["stock"] == 0, "Stock changed on retry")
+    print(f"Lost receipt: 201 -> 200, same order, stock {quantity} -> 0 -> 0")
+
+
 def run_race(base, product_id, same_key):
     barrier = threading.Barrier(BUYERS)
     shared = uuid.uuid4()
-    payload = json.dumps({"items": [{"productId": product_id, "quantity": 1}]}).encode()
 
     def buyer(_):
         key = shared if same_key else uuid.uuid4()
-        request = Request(base + "/api/orders", data=payload,
-                          headers={"Idempotency-Key": str(key), "Content-Type": "application/json"})
+        request = checkout_request(base, product_id, 1, key)
         barrier.wait(timeout=10)
         try:
             response = urlopen(request, timeout=20)
@@ -50,11 +82,7 @@ def run_race(base, product_id, same_key):
         with response:
             return response.status, json.load(response)
 
-    def stock():
-        with urlopen(base + "/api/products", timeout=5) as response:
-            return next(p["stock"] for p in json.load(response) if p["id"] == product_id)
-
-    before = stock()
+    before = product(base, product_id)["stock"]
     if not same_key:
         require(before == 1, "The last-unit fixture must have stock=1")
     with ThreadPoolExecutor(max_workers=BUYERS) as pool:
@@ -66,7 +94,7 @@ def run_race(base, product_id, same_key):
     require(all(body == orders[0] for body in orders), "Receipts differ")
     with urlopen(base + "/api/orders/" + orders[0]["id"], timeout=5) as response:
         require(json.load(response) == orders[0], "Receipt lookup failed")
-    after = stock()
+    after = product(base, product_id)["stock"]
     require(before - after == 1, f"Expected one deduction, got {before - after}")
     print("Same key" if same_key else "Last unit", dict(sorted(counts.items())), f"stock {before} -> {after}")
 
@@ -87,6 +115,7 @@ def main():
                     require(b"store.js" in page.read(), "Missing storefront")
                 run_race(base, 6, same_key=False)
                 run_race(base, 1, same_key=True)
+                retry_without_receipt(base, 3)
             finally:
                 process.terminate()
                 try:
