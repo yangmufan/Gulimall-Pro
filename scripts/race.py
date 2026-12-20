@@ -10,10 +10,13 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from urllib.request import ProxyHandler, Request, build_opener
 
 ROOT = Path(__file__).resolve().parents[1]
 BUYERS = 16
+
+# All requests target the test server on 127.0.0.1, even when a proxy is configured.
+loopback = build_opener(ProxyHandler({}))
 
 
 def require(condition, message):
@@ -34,7 +37,7 @@ def start_server(process, log):
 
 
 def product(base, product_id):
-    with urlopen(base + "/api/products", timeout=5) as response:
+    with loopback.open(base + "/api/products", timeout=5) as response:
         return next(p for p in json.load(response) if p["id"] == product_id)
 
 
@@ -51,17 +54,17 @@ def retry_without_receipt(base, product_id):
     key = uuid.uuid4()
 
     # Retain the Location header only for verification. Close without reading the receipt.
-    with urlopen(checkout_request(base, product_id, quantity, key), timeout=5) as response:
+    with loopback.open(checkout_request(base, product_id, quantity, key), timeout=5) as response:
         require(response.status == 201, "Initial checkout did not create an order")
         location = response.headers["Location"]
     require(product(base, product_id)["stock"] == 0, "Expected a sold-out product before retry")
 
-    with urlopen(checkout_request(base, product_id, quantity, key), timeout=5) as response:
+    with loopback.open(checkout_request(base, product_id, quantity, key), timeout=5) as response:
         require(response.status == 200, "Retry did not replay the order")
         receipt = json.load(response)
     require(location == "/api/orders/" + receipt["id"], "Retry returned a different order")
     require(receipt["totalCents"] == quantity * item["priceCents"], "Incorrect retry total")
-    with urlopen(base + location, timeout=5) as response:
+    with loopback.open(base + location, timeout=5) as response:
         require(json.load(response) == receipt, "Replay differs from the stored receipt")
     require(product(base, product_id)["stock"] == 0, "Stock changed on retry")
     print(f"Lost receipt: 201 -> 200, same order, stock {quantity} -> 0 -> 0")
@@ -76,7 +79,7 @@ def run_race(base, product_id, same_key):
         request = checkout_request(base, product_id, 1, key)
         barrier.wait(timeout=10)
         try:
-            response = urlopen(request, timeout=20)
+            response = loopback.open(request, timeout=20)
         except HTTPError as error:
             response = error
         with response:
@@ -92,7 +95,7 @@ def run_race(base, product_id, same_key):
     require(counts == expected, f"Expected {expected}, received {counts}")
     orders = [body for status, body in results if status != 409]
     require(all(body == orders[0] for body in orders), "Receipts differ")
-    with urlopen(base + "/api/orders/" + orders[0]["id"], timeout=5) as response:
+    with loopback.open(base + "/api/orders/" + orders[0]["id"], timeout=5) as response:
         require(json.load(response) == orders[0], "Receipt lookup failed")
     after = product(base, product_id)["stock"]
     require(before - after == 1, f"Expected one deduction, got {before - after}")
@@ -111,7 +114,7 @@ def main():
             ], cwd=directory, stdout=output, stderr=subprocess.STDOUT)
             try:
                 base = start_server(process, log)
-                with urlopen(base, timeout=5) as page:
+                with loopback.open(base, timeout=5) as page:
                     require(b"store.js" in page.read(), "Missing storefront")
                 run_race(base, 6, same_key=False)
                 run_race(base, 1, same_key=True)
