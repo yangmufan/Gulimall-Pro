@@ -11,6 +11,17 @@
 3. 运行 `./mvnw clean verify` 和 `python3 scripts/race.py`。修改前端时另运行 `node --check src/main/resources/static/store.js`，并在桌面和窄屏浏览器验证购物袋、分类切换和结算。
 4. 修改接口或示例数据后，同步更新中文与英文示例。请勿提交 IDE 配置、构建产物和本机密钥。
 
+## 购物袋键盘回归测试
+
+完成 Maven 构建后，可用 Node.js 20 及以上版本和已安装的 Google Chrome 运行以下命令。
+
+~~~sh
+npm ci --prefix src/test/browser --ignore-scripts
+python3 scripts/race.py --browser
+~~~
+
+脚本启动独立的应用进程，在 1280 和 390 像素宽的无头 Chrome 窗口中验证分类、连续加减、售罄前的最后一次加购、清空和结算。键盘焦点应留在原按钮上。若原按钮消失或被禁用，焦点应移到商品或购物袋标题，避免连续按键误改其他商品。普通的 `python3 scripts/race.py` 仍只需 Python 和 Java。
+
 ## 可以继续探索的问题
 
 - 在 PostgreSQL 上复用现有并发场景，记录冲突、锁等待与事务隔离的差异。

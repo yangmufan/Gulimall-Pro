@@ -20,5 +20,6 @@ jobs:
           node-version: '22'
       - run: node --check src/main/resources/static/store.js
       - run: ./mvnw --batch-mode --no-transfer-progress clean verify
-      - name: Verify loopback checkout with an unreachable HTTP proxy
-        run: env -u NO_PROXY -u no_proxy http_proxy=http://127.0.0.1:1 python3 scripts/race.py
+      - run: npm ci --prefix src/test/browser --ignore-scripts --no-audit --no-fund
+      - name: Verify keyboard controls and loopback checkout with an unreachable HTTP proxy
+        run: env -u NO_PROXY -u no_proxy http_proxy=http://127.0.0.1:1 python3 scripts/race.py --browser

@@ -31,9 +31,9 @@
       <div id="products">正在加载商品…</div>
     </section>
     <aside id="cart">
-      <div class="row"><h2>购物袋</h2><button id="clear" disabled>清空</button></div>
+      <div class="row"><h2 tabindex="-1">购物袋</h2><button id="clear" disabled>清空</button></div>
       <div id="items"></div>
-      <div class="row total"><span>合计</span><strong id="sum">¥0.00</strong></div>
+      <div class="row total" aria-live="polite" aria-atomic="true"><span>合计</span><strong id="sum">¥0.00</strong></div>
       <button id="checkout" disabled>提交演示订单</button>
       <p class="note">本地演示 · 不收款，不发货</p>
       <div role="status" id="message"></div>
@@ -53,7 +53,7 @@
       <div class="pack" aria-hidden="true"><div>GULI<small>ROASTERS</small><i></i><b></b></div></div>
       <small class="stock"></small>
     </div>
-    <h3></h3><p></p>
+    <h3 tabindex="-1"></h3><p></p>
     <div class="row"><strong></strong><button class="add">＋</button></div>
   </article>
 </template>

@@ -1,4 +1,5 @@
 """Verify the packaged app on an isolated loopback port. Requires Python 3.9+ and Java 17+."""
+import argparse
 import json
 import re
 import subprocess
@@ -103,6 +104,9 @@ def run_race(base, product_id, same_key):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--browser", action="store_true", help="Also test cart keyboard controls in Chrome")
+    args = parser.parse_args()
     jars = list((ROOT / "target").glob("gulimall-pro-*.jar"))
     require(len(jars) == 1, "Run ./mvnw clean verify before this script")
     with tempfile.TemporaryDirectory() as directory:
@@ -116,6 +120,9 @@ def main():
                 base = start_server(process, log)
                 with loopback.open(base, timeout=5) as page:
                     require(b"store.js" in page.read(), "Missing storefront")
+                if args.browser:
+                    subprocess.run(["node", str(ROOT / "src/test/browser/cart-keyboard.mjs"), base],
+                                   check=True, timeout=60)
                 run_race(base, 6, same_key=False)
                 run_race(base, 1, same_key=True)
                 retry_without_receipt(base, 3)

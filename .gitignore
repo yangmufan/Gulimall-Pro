@@ -25,3 +25,6 @@ buildNumber.properties
 *.log
 *.mv.db
 *.trace.db
+
+# Optional browser tests
+/src/test/browser/node_modules/

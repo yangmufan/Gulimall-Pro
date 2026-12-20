@@ -30,6 +30,8 @@ function change(id, delta) {
 
 function render() {
   const catalog = $("#products"), list = $("#items");
+  // Rebuilding the catalog and cart removes the focused button from the DOM.
+  const focused = $("#products button:focus-visible, #items button:focus-visible, #clear:focus-visible");
   catalog.replaceChildren();
   list.replaceChildren();
   let count = 0, total = 0, shortage = false;
@@ -49,6 +51,7 @@ function render() {
       card.querySelector("p").textContent = p.detail;
       card.querySelector("strong").textContent = money(p.priceCents);
       const add = card.querySelector(".add");
+      add.id = "add-" + p.id;
       add.setAttribute("aria-label", "加入购物袋 " + p.name);
       add.disabled = busy || full;
       add.onclick = () => change(p.id, 1);
@@ -59,6 +62,8 @@ function render() {
     total += quantity * p.priceCents;
     const row = node("div", "", "step");
     const minus = node("button", "−"), plus = node("button", "+");
+    minus.id = "minus-" + p.id;
+    plus.id = "plus-" + p.id;
     minus.setAttribute("aria-label", "减少 " + p.name);
     plus.setAttribute("aria-label", "增加 " + p.name);
     minus.disabled = busy;
@@ -81,6 +86,13 @@ function render() {
   $("#checkout").textContent = busy ? "正在提交…" : cart.key ? "重试并确认原订单" : "提交演示订单";
   $("#clear").disabled = busy || !count;
   $("#recent").hidden = !lastOrder;
+  if (focused && !busy) {
+    const button = document.getElementById(focused.id);
+    // A neutral fallback keeps repeated keystrokes from acting on another item.
+    const target = button && !button.disabled ? button
+      : button?.closest("article")?.querySelector("h3") ?? $("#cart h2");
+    target.focus();
+  }
 }
 
 async function load() {
