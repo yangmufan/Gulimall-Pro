@@ -28,6 +28,8 @@ Run `./mvnw clean verify` and then `python3 scripts/race.py` (Python 3.9+, no ex
 
 The script also buys the remaining stock of product 3 and closes the first response without reading its body. It retries with the same key and cart after the product sells out. The retry must return 200 and the order identified by the original `Location` header. The script checks the total, stored receipt and final stock.
 
+For optional browser coverage, install Chrome and Node.js 20 or later. Run `npm ci --prefix src/test/browser --ignore-scripts` followed by `python3 scripts/race.py --browser`. The tests exercise keyboard controls and drop the first checkout response after the server creates the order. After a reload, Chrome must reuse the same key and cart and show the original receipt, even when stock reaches zero.
+
 The [integration suite](../src/test/java/dev/gulimall/store/StoreTest.java) also exercises rollback, validation, price changes and conflicting retries.
 
 ## Limits

@@ -105,7 +105,7 @@ def run_race(base, product_id, same_key):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--browser", action="store_true", help="Also test cart keyboard controls in Chrome")
+    parser.add_argument("--browser", action="store_true", help="Also test cart controls and receipt recovery in Chrome")
     args = parser.parse_args()
     jars = list((ROOT / "target").glob("gulimall-pro-*.jar"))
     require(len(jars) == 1, "Run ./mvnw clean verify before this script")
@@ -121,7 +121,7 @@ def main():
                 with loopback.open(base, timeout=5) as page:
                     require(b"store.js" in page.read(), "Missing storefront")
                 if args.browser:
-                    subprocess.run(["node", str(ROOT / "src/test/browser/cart-keyboard.mjs"), base],
+                    subprocess.run(["node", str(ROOT / "src/test/browser/storefront.mjs"), base],
                                    check=True, timeout=60)
                 run_race(base, 6, same_key=False)
                 run_race(base, 1, same_key=True)

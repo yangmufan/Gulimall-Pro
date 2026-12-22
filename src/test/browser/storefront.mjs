@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
+import { verifyRecovery } from "./receipt-recovery.mjs";
 
 const base = process.argv[2];
 assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
@@ -44,6 +45,11 @@ try {
     assert.match(await receipt.innerText(), /合计 ¥79\.00/);
     await page.close();
     console.log("Cart keyboard and checkout passed at width", width);
+
+    const recovery = await browser.newPage({ viewport: { width, height: 844 } });
+    recovery.setDefaultTimeout(5000);
+    await verifyRecovery(recovery, base, { sellOut: width === 390 });
+    await recovery.close();
   }
 } finally {
   await browser.close();
