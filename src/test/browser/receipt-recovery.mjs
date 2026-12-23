@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 
 export async function verifyRecovery(page, base, { sellOut, offlineRefresh = false }) {
   const orders = base + "/api/orders";
+  const catalog = base + "/api/products";
   const button = name => page.getByRole("button", { name, exact: true });
   const productId = sellOut ? 4 : 5;
   const product = async () => {
-    const response = await page.request.get(base + "/api/products");
+    const response = await page.request.get(catalog);
     return (await response.json()).find(item => item.id === productId);
   };
   const item = await product();
@@ -17,8 +18,7 @@ export async function verifyRecovery(page, base, { sellOut, offlineRefresh = fal
 
   const refresh = button("重新加载商品");
   if (offlineRefresh) {
-    // The same outage drops both catalog updates, after checkout and after its retry.
-    await page.route(base + "/api/products", route => route.abort("connectionreset"), { times: 2 });
+    await page.route(catalog, route => route.abort("connectionreset"), { times: 1 });
   }
 
   // Let the real server commit, then drop only the response to the browser.
@@ -42,13 +42,29 @@ export async function verifyRecovery(page, base, { sellOut, offlineRefresh = fal
   const remaining = item.stock - quantity;
   assert.equal((await product()).stock, remaining);
 
-  if (!offlineRefresh) await page.reload();
+  if (offlineRefresh) {
+    // Delay delivery of the manual refresh until after the retry's automatic update fails.
+    await page.evaluate(() => {
+      const fetch = window.fetch;
+      const delay = new Promise(resolve => { window.releaseRefresh = resolve; });
+      window.fetch = async (...args) => {
+        window.fetch = fetch;
+        const response = await fetch(...args);
+        await delay;
+        return response;
+      };
+    });
+    await Promise.all([page.waitForResponse(catalog), refresh.click()]);
+    await page.route(catalog, route => route.abort("connectionreset"), { times: 1 });
+  } else {
+    await page.reload();
+  }
   await retry.waitFor();
   assert.equal(await page.locator("#count").innerText(), String(quantity));
   if (sellOut) assert.ok(await add.isDisabled());
   const [replay] = await Promise.all([
     page.waitForResponse(orders),
-    offlineRefresh && page.waitForEvent("requestfailed", request => request.url() === base + "/api/products"),
+    offlineRefresh && page.waitForEvent("requestfailed", request => request.url() === catalog),
     retry.click()
   ]);
   assert.equal(replay.status(), 200);
@@ -61,6 +77,7 @@ export async function verifyRecovery(page, base, { sellOut, offlineRefresh = fal
   if (offlineRefresh) {
     await button("关闭").click();
     await refresh.waitFor();
+    await page.evaluate(() => window.releaseRefresh());
     await add.click();
     await button("挂耳包").click();
     const checkout = button("提交演示订单");

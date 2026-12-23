@@ -8,6 +8,7 @@ const colors = [
 const storageKey = "guli-cart-v1";
 let products = [], filter = "全部", busy = false;
 let inventoryStale = false;
+let latestLoad = 0;
 let cart = JSON.parse(sessionStorage.getItem(storageKey) || '{"items":{},"key":null}');
 let lastOrder = sessionStorage.getItem("guli-receipt");
 
@@ -99,14 +100,18 @@ function render() {
 }
 
 async function load() {
+  // A manual refresh can finish after the automatic update triggered by a retry.
+  const request = ++latestLoad;
   try {
     const response = await fetch("/api/products", {cache: "no-store"});
     if (!response.ok) throw new Error();
     const catalog = await response.json();
     if (!Array.isArray(catalog)) throw new Error();
+    if (request !== latestLoad) return;
     products = catalog;
     inventoryStale = false;
   } catch {
+    if (request !== latestLoad) return;
     inventoryStale = true;
   }
   render();
