@@ -7,6 +7,7 @@ const colors = [
 ];
 const storageKey = "guli-cart-v1";
 let products = [], filter = "全部", busy = false;
+let inventoryStale = false;
 let cart = JSON.parse(sessionStorage.getItem(storageKey) || '{"items":{},"key":null}');
 let lastOrder = sessionStorage.getItem("guli-receipt");
 
@@ -82,7 +83,9 @@ function render() {
   }
   $("#count").textContent = count;
   $("#sum").textContent = money(total);
-  $("#checkout").disabled = busy || shortage || !count;
+  // A pending order can be retried with its original key even if the stock refresh failed.
+  $("#checkout").disabled = busy || shortage || !count || (inventoryStale && !cart.key);
+  $("#catalog-error").hidden = !inventoryStale;
   $("#checkout").textContent = busy ? "正在提交…" : cart.key ? "重试并确认原订单" : "提交演示订单";
   $("#clear").disabled = busy || !count;
   $("#recent").hidden = !lastOrder;
@@ -99,14 +102,14 @@ async function load() {
   try {
     const response = await fetch("/api/products", {cache: "no-store"});
     if (!response.ok) throw new Error();
-    products = await response.json();
-    $("#refresh").hidden = true;
-    render();
+    const catalog = await response.json();
+    if (!Array.isArray(catalog)) throw new Error();
+    products = catalog;
+    inventoryStale = false;
   } catch {
-    $("#message").textContent = "无法更新商品，请检查服务后重试。";
-    $("#refresh").hidden = false;
-    $("#checkout").disabled = true;
+    inventoryStale = true;
   }
+  render();
 }
 
 function receipt(order) {
@@ -174,10 +177,7 @@ $("#clear").onclick = () => {
   $("#message").textContent = "";
   render();
 };
-$("#refresh").onclick = () => {
-  $("#message").textContent = "";
-  load();
-};
+$("#refresh").onclick = load;
 for (const button of document.querySelectorAll("nav button")) {
   button.onclick = () => {
     filter = button.textContent;

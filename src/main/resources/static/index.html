@@ -37,7 +37,10 @@
       <button id="checkout" disabled>提交演示订单</button>
       <p class="note">本地演示 · 不收款，不发货</p>
       <div role="status" id="message"></div>
-      <button id="refresh" hidden>重新加载商品</button>
+      <div id="catalog-error" hidden>
+        <p class="note" role="status">库存更新失败，请重新加载商品后再下新订单。</p>
+        <button id="refresh">重新加载商品</button>
+      </div>
       <button id="recent" hidden>查看最近订单</button>
     </aside>
   </div>

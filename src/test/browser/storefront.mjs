@@ -46,10 +46,12 @@ try {
     await page.close();
     console.log("Cart keyboard and checkout passed at width", width);
 
-    const recovery = await browser.newPage({ viewport: { width, height: 844 } });
-    recovery.setDefaultTimeout(5000);
-    await verifyRecovery(recovery, base, { sellOut: width === 390 });
-    await recovery.close();
+    for (const scenario of [{ sellOut: width === 390 }, { sellOut: false, offlineRefresh: true }]) {
+      const recovery = await browser.newPage({ viewport: { width, height: 844 } });
+      recovery.setDefaultTimeout(5000);
+      await verifyRecovery(recovery, base, scenario);
+      await recovery.close();
+    }
   }
 } finally {
   await browser.close();
