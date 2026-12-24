@@ -24,7 +24,9 @@ The server snapshots names and prices at checkout and rolls back the entire tran
 
 ## Verify the behavior
 
-Run `./mvnw clean verify` and then `python3 scripts/race.py` (Python 3.9+, no extra packages). The script starts the packaged app on a private loopback port. It checks two races of 16 simultaneous requests each and exits with an error on any unexpected status, receipt or stock count.
+Run `./mvnw clean verify` and then `python3 scripts/race.py` (Python 3.9+, no extra packages). The script starts the packaged app on a private loopback port. It checks three races of 16 simultaneous requests each and exits with an error on any unexpected status, receipt or stock count.
+
+In the third race, all 16 requests share one key for product 2. Eight request one unit each and eight request two. Either quantity can win the 201 response. The seven matching requests must return 200 with the same receipt, and the eight conflicting requests must return 409 even though stock is sufficient. Only the winning quantity is deducted.
 
 The script also buys the remaining stock of product 3 and closes the first response without reading its body. It retries with the same key and cart after the product sells out. The retry must return 200 and the order identified by the original `Location` header. The script checks the total, stored receipt and final stock.
 

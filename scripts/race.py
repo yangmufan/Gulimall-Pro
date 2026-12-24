@@ -71,36 +71,56 @@ def retry_without_receipt(base, product_id):
     print(f"Lost receipt: 201 -> 200, same order, stock {quantity} -> 0 -> 0")
 
 
-def run_race(base, product_id, same_key):
-    barrier = threading.Barrier(BUYERS)
+def run_race(base, product_id, quantities, *, same_key):
+    barrier = threading.Barrier(len(quantities))
     shared = uuid.uuid4()
 
-    def buyer(_):
+    def buyer(quantity):
         key = shared if same_key else uuid.uuid4()
-        request = checkout_request(base, product_id, 1, key)
+        request = checkout_request(base, product_id, quantity, key)
         barrier.wait(timeout=10)
         try:
             response = loopback.open(request, timeout=20)
         except HTTPError as error:
             response = error
         with response:
-            return response.status, json.load(response)
+            return quantity, response.status, json.load(response)
 
-    before = product(base, product_id)["stock"]
+    item = product(base, product_id)
+    before = item["stock"]
     if not same_key:
+        label = "Last unit"
         require(before == 1, "The last-unit fixture must have stock=1")
-    with ThreadPoolExecutor(max_workers=BUYERS) as pool:
-        results = list(pool.map(buyer, range(BUYERS)))
-    counts = Counter(status for status, _ in results)
-    expected = {201: 1, (200 if same_key else 409): BUYERS - 1}
-    require(counts == expected, f"Expected {expected}, received {counts}")
-    orders = [body for status, body in results if status != 409]
-    require(all(body == orders[0] for body in orders), "Receipts differ")
-    with loopback.open(base + "/api/orders/" + orders[0]["id"], timeout=5) as response:
-        require(json.load(response) == orders[0], "Receipt lookup failed")
+    elif len(set(quantities)) > 1:
+        label = "Conflicting quantities"
+        # Either cart must still fit after the other wins, so a 409 cannot be a shortage.
+        require(before >= 2 * max(quantities), "Insufficient stock to isolate conflicting retries")
+    else:
+        label = "Same key"
+    with ThreadPoolExecutor(max_workers=len(quantities)) as pool:
+        results = list(pool.map(buyer, quantities))
+
+    counts = Counter(status for _, status, _ in results)
+    require(counts[201] == 1, f"Expected one new order, received {counts}")
+    winning_quantity, _, receipt = next(result for result in results if result[1] == 201)
+    for quantity, status, body in results:
+        if status == 201:
+            continue
+        expected = 200 if same_key and quantity == winning_quantity else 409
+        require(status == expected,
+                f"Winner ordered {winning_quantity}, request for {quantity} got {status}, expected {expected}")
+        if status == 200:
+            require(body == receipt, "Receipts differ")
+
+    lines = receipt["lines"]
+    require(len(lines) == 1 and lines[0]["productId"] == product_id and lines[0]["quantity"] == winning_quantity,
+            "Receipt does not match the winning request")
+    require(receipt["totalCents"] == winning_quantity * item["priceCents"], "Incorrect order total")
+    with loopback.open(base + "/api/orders/" + receipt["id"], timeout=5) as response:
+        require(json.load(response) == receipt, "Receipt lookup failed")
     after = product(base, product_id)["stock"]
-    require(before - after == 1, f"Expected one deduction, got {before - after}")
-    print("Same key" if same_key else "Last unit", dict(sorted(counts.items())), f"stock {before} -> {after}")
+    require(before - after == winning_quantity, f"Expected a deduction of {winning_quantity}, got {before - after}")
+    print(label, dict(sorted(counts.items())), f"stock {before} -> {after}")
 
 
 def main():
@@ -123,8 +143,9 @@ def main():
                 if args.browser:
                     subprocess.run(["node", str(ROOT / "src/test/browser/storefront.mjs"), base],
                                    check=True, timeout=60)
-                run_race(base, 6, same_key=False)
-                run_race(base, 1, same_key=True)
+                run_race(base, 6, [1] * BUYERS, same_key=False)
+                run_race(base, 1, [1] * BUYERS, same_key=True)
+                run_race(base, 2, [1, 2] * (BUYERS // 2), same_key=True)
                 retry_without_receipt(base, 3)
             finally:
                 process.terminate()
