@@ -42,7 +42,23 @@ try {
     await button("提交演示订单").press("Enter");
     const receipt = page.getByRole("dialog");
     await receipt.waitFor();
-    assert.match(await receipt.innerText(), /合计 ¥79\.00/);
+    const original = await receipt.innerText();
+    assert.match(original, /合计 ¥79\.00/);
+    await page.keyboard.press("Escape");
+    await receipt.waitFor({ state: "hidden" });
+    await focused(heading);
+
+    // Tab from the empty cart to the recent order button without restarting at the page header.
+    const recent = button("查看最近订单");
+    await page.keyboard.press("Tab");
+    await focused(recent);
+    await page.keyboard.press("Enter");
+    await receipt.waitFor();
+    assert.equal(await receipt.innerText(), original);
+    await focused(button("关闭"));
+    await page.keyboard.press("Enter");
+    await receipt.waitFor({ state: "hidden" });
+    await focused(recent);
     await page.close();
     console.log("Cart keyboard and checkout passed at width", width);
 

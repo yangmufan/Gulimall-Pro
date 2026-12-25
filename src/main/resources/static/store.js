@@ -132,6 +132,8 @@ function receipt(order) {
 
 $("#checkout").onclick = async () => {
   if (busy) return;
+  // Give the dialog a stable focus target before render disables the checkout button.
+  if ($("#checkout:focus-visible")) $("#cart h2").focus();
   busy = true;
   $("#message").textContent = "";
   render();
