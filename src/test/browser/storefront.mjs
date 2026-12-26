@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
-import { verifyRecovery } from "./receipt-recovery.mjs";
+import { verifyRecovery, verifyLateReceipt } from "./receipt-recovery.mjs";
 
 const base = process.argv[2];
 assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
@@ -59,6 +59,7 @@ try {
     await page.keyboard.press("Enter");
     await receipt.waitFor({ state: "hidden" });
     await focused(recent);
+    await verifyLateReceipt(page, base);
     await page.close();
     console.log("Cart keyboard and checkout passed at width", width);
 

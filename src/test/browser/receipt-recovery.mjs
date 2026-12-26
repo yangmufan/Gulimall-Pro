@@ -88,3 +88,41 @@ export async function verifyRecovery(page, base, { sellOut, offlineRefresh = fal
   }
   console.log("Receipt recovered", { width: page.viewportSize().width, offlineRefresh, remaining });
 }
+
+export async function verifyLateReceipt(page, base) {
+  const button = name => page.getByRole("button", { name, exact: true });
+  const dialog = page.getByRole("dialog");
+  const recent = button("查看最近订单");
+  await button("挂耳包").click();
+  await button("加入购物袋 暖阳 · 云南").click();
+
+  // Hold the previous receipt until checkout has displayed the new one.
+  await page.evaluate(() => {
+    const fetch = window.fetch;
+    window.fetch = async (...args) => {
+      window.fetch = fetch;
+      const response = await fetch(...args);
+      const data = await response.json();
+      response.json = () => new Promise(resolve => {
+        window.releaseLookup = () => resolve(data);
+      });
+      return response;
+    };
+  });
+  await recent.click();
+  await page.waitForFunction(() => typeof window.releaseLookup === "function");
+  const [response] = await Promise.all([
+    page.waitForResponse(base + "/api/orders"),
+    button("提交演示订单").click()
+  ]);
+  assert.equal(response.status(), 201);
+  const latest = await response.json();
+  await dialog.getByText("订单号 " + latest.id, { exact: true }).waitFor();
+  const expected = await dialog.innerText();
+  await page.evaluate(() => window.releaseLookup());
+  assert.equal(await dialog.innerText(), expected, "A delayed lookup replaced the new receipt");
+  await button("关闭").click();
+  await recent.click();
+  await dialog.waitFor();
+  assert.equal(await dialog.innerText(), expected);
+}

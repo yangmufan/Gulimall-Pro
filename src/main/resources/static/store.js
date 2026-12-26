@@ -9,6 +9,7 @@ const storageKey = "guli-cart-v1";
 let products = [], filter = "全部", busy = false;
 let inventoryStale = false;
 let latestLoad = 0;
+let latestLookup = 0;
 let cart = JSON.parse(sessionStorage.getItem(storageKey) || '{"items":{},"key":null}');
 let lastOrder = sessionStorage.getItem("guli-receipt");
 
@@ -90,6 +91,7 @@ function render() {
   $("#checkout").textContent = busy ? "正在提交…" : cart.key ? "重试并确认原订单" : "提交演示订单";
   $("#clear").disabled = busy || !count;
   $("#recent").hidden = !lastOrder;
+  $("#recent").disabled = busy;
   if (focused && !busy) {
     const button = document.getElementById(focused.id);
     // A neutral fallback keeps repeated keystrokes from acting on another item.
@@ -134,6 +136,8 @@ $("#checkout").onclick = async () => {
   if (busy) return;
   // Give the dialog a stable focus target before render disables the checkout button.
   if ($("#checkout:focus-visible")) $("#cart h2").focus();
+  // A slow lookup of the previous order must not overwrite this checkout.
+  latestLookup++;
   busy = true;
   $("#message").textContent = "";
   render();
@@ -170,11 +174,14 @@ $("#checkout").onclick = async () => {
 };
 
 $("#recent").onclick = async () => {
+  const lookup = ++latestLookup;
   try {
     const response = await fetch("/api/orders/" + lastOrder, {cache: "no-store"});
     if (!response.ok) throw new Error();
-    receipt(await response.json());
+    const order = await response.json();
+    if (lookup === latestLookup) receipt(order);
   } catch {
+    if (lookup !== latestLookup) return;
     $("#message").textContent = "找不到最近订单，请检查服务是否已重启。";
   }
 };
