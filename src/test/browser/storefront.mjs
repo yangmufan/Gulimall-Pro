@@ -39,9 +39,8 @@ try {
     await focused(heading);
     await button("咖啡豆").press("Enter");
     await button("加入购物袋 暮色 · 曼特宁").press("Enter");
-    await button("提交演示订单").press("Enter");
     const receipt = page.getByRole("dialog");
-    await receipt.waitFor();
+    await checkoutWithStorageFailure(page, button, receipt);
     const original = await receipt.innerText();
     assert.match(original, /合计 ¥79\.00/);
     await page.keyboard.press("Escape");
@@ -72,4 +71,50 @@ try {
   }
 } finally {
   await browser.close();
+}
+
+async function checkoutWithStorageFailure(page, button, receipt) {
+  const submissions = [];
+  const record = request => {
+    if (request.method() === "POST" && request.url() === base + "/api/orders") submissions.push(request);
+  };
+  page.on("request", record);
+  await page.evaluate(() => {
+    const original = Storage.prototype.setItem;
+    window.failedKey = "guli-cart-v1";
+    window.restoreStorage = () => {
+      Storage.prototype.setItem = original;
+      delete window.failedKey;
+      delete window.restoreStorage;
+    };
+    Storage.prototype.setItem = function (key, value) {
+      if (this === sessionStorage && key === window.failedKey) throw new DOMException("Storage full", "QuotaExceededError");
+      return original.call(this, key, value);
+    };
+  });
+  try {
+    const checkout = button("提交演示订单");
+    await checkout.press("Enter");
+    assert.ok(await page.locator("#checkout").isEnabled(), "A failed save must not lock checkout");
+    assert.match(await page.locator("#message").innerText(), /未提交订单/);
+    await button("增加 暮色 · 曼特宁").press("Enter");
+    assert.match(await page.locator("#message").innerText(), /购物袋未更改/);
+    await button("全部").click();
+    assert.equal(await page.locator("#count").innerText(), "1");
+    assert.equal(await page.locator("#sum").innerText(), "¥79.00");
+    assert.ok(await checkout.isEnabled());
+    assert.equal(submissions.length, 0);
+
+    // The server can confirm an order even when saving its receipt ID fails.
+    await page.evaluate(() => { window.failedKey = "guli-receipt"; });
+    await checkout.press("Enter");
+    await receipt.waitFor();
+    assert.equal(submissions.length, 1);
+    assert.equal(await page.locator("#count").innerText(), "0");
+    assert.match(await page.locator("#message").textContent(), /订单已创建/);
+    assert.equal(await page.evaluate(() => sessionStorage.getItem("guli-cart-v1")), null);
+  } finally {
+    await page.evaluate(() => window.restoreStorage());
+    page.off("request", record);
+  }
 }

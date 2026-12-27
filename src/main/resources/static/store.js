@@ -20,13 +20,28 @@ function node(tag, text, className = "") {
   return el;
 }
 
+// Only expose changes that can be recovered after a reload.
+function saveCart(next) {
+  try {
+    sessionStorage.setItem(storageKey, JSON.stringify(next));
+  } catch (error) {
+    if (error.name !== "QuotaExceededError" && error.name !== "SecurityError") throw error;
+    return false;
+  }
+  cart = next;
+  return true;
+}
+
 function change(id, delta) {
   if (busy) return;
-  const quantity = (cart.items[id] || 0) + delta;
-  if (quantity > 0) cart.items[id] = quantity;
-  else delete cart.items[id];
-  cart.key = null;
-  sessionStorage.setItem(storageKey, JSON.stringify(cart));
+  const items = {...cart.items};
+  const quantity = (items[id] || 0) + delta;
+  if (quantity > 0) items[id] = quantity;
+  else delete items[id];
+  if (!saveCart({items, key: null})) {
+    $("#message").textContent = "购物袋未更改，请检查浏览器存储空间后重试。";
+    return;
+  }
   $("#message").textContent = "";
   render();
 }
@@ -134,6 +149,11 @@ function receipt(order) {
 
 $("#checkout").onclick = async () => {
   if (busy) return;
+  // Save the retry key before locking the controls or sending the first request.
+  if (!cart.key && !saveCart({...cart, key: crypto.randomUUID()})) {
+    $("#message").textContent = "无法保存请求编号，未提交订单。请检查浏览器存储空间后重试。";
+    return;
+  }
   // Give the dialog a stable focus target before render disables the checkout button.
   if ($("#checkout:focus-visible")) $("#cart h2").focus();
   // A slow lookup of the previous order must not overwrite this checkout.
@@ -141,9 +161,6 @@ $("#checkout").onclick = async () => {
   busy = true;
   $("#message").textContent = "";
   render();
-  // Persist before sending so a lost response or reload can reuse the same key.
-  cart.key ??= crypto.randomUUID();
-  sessionStorage.setItem(storageKey, JSON.stringify(cart));
   const items = Object.entries(cart.items).map(([id, quantity]) => ({productId: Number(id), quantity}));
   try {
     const result = await fetch("/api/orders", {
@@ -153,16 +170,23 @@ $("#checkout").onclick = async () => {
     const data = await result.json();
     if (!result.ok) {
       if (result.status === 409 || result.status === 400) {
+        // A rejected order is no longer pending, even if storage is full.
         cart.key = null;
-        sessionStorage.setItem(storageKey, JSON.stringify(cart));
+        saveCart(cart);
       }
       $("#message").textContent = data.message || "未能确认订单，请核对商品后重试。";
       return;
     }
     lastOrder = data.id;
-    sessionStorage.setItem("guli-receipt", lastOrder);
     cart = {items: {}, key: null};
-    sessionStorage.removeItem(storageKey);
+    // A local storage failure cannot undo an order the server already confirmed.
+    try {
+      sessionStorage.removeItem(storageKey);
+      sessionStorage.removeItem("guli-receipt");
+      sessionStorage.setItem("guli-receipt", lastOrder);
+    } catch {
+      $("#message").textContent = "订单已创建，但浏览器未能保存最新状态。请记下订单号，勿重复下单。";
+    }
     receipt(data);
   } catch {
     $("#message").textContent = "未收到确认，请保持购物袋不变并重试。";
