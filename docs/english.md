@@ -36,6 +36,10 @@ The [integration suite](../src/test/java/dev/gulimall/store/StoreTest.java) also
 
 ## Limits
 
-This demo has no authentication, payment or shipping. Anyone with the order ID can read the receipt. Keep it on loopback. Restarting resets the in-memory H2 database, including idempotency records. Browser cart state survives a reload in the same tab. These tests cover one JVM with H2. Repeat them on the target database before adapting this design for another environment.
+This demo has no authentication, payment or shipping. Anyone with the order ID can read the receipt. Keep it on loopback. Restarting resets the in-memory H2 database, including idempotency records.
+
+Browser cart state survives a reload in the same tab. If the browser blocks session storage, you can still browse and filter products. Allow site storage and reload the same tab to access your cart and check out.
+
+These tests cover one JVM with H2. Repeat them on the target database before adapting this design for another environment.
 
 For a bug report, include the JDK version, steps, expected behavior and actual output. Use synthetic fixtures and omit credentials and personal data. Contributions should include a failing regression test and the corresponding fix. See [Apache-2.0](../LICENSE).

@@ -22,6 +22,7 @@ button:disabled { opacity:.44; cursor:default }
 button[hidden] { display:none }
 nav button { padding:7px 21px; border-radius:24px; background:#eeede6; font-size:14px }
 nav button[aria-pressed=true],#checkout,.add { background:var(--ink); color:white }
+#storage-error { color:#9d4120; font-size:14px; margin-bottom:16px }
 #products { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:26px 18px }
 article { min-width:0 }
 .photo { height:clamp(160px,15vw,210px); border-radius:15px; position:relative; display:grid; place-items:center; background:linear-gradient(135deg,#fff6,transparent),var(--bg) }

@@ -19,6 +19,7 @@ try {
     const plus = button("增加 暖阳 · 云南");
     const heading = page.getByRole("heading", { name: "购物袋", exact: true });
 
+    await verifyBlockedStorage(page, button);
     await button("挂耳包").press("Enter");
     await add.press("Enter");
     await focused(add);
@@ -117,4 +118,34 @@ async function checkoutWithStorageFailure(page, button, receipt) {
     await page.evaluate(() => window.restoreStorage());
     page.off("request", record);
   }
+}
+
+async function verifyBlockedStorage(page, button) {
+  const add = button("加入购物袋 暖阳 · 云南");
+  await add.click();
+  // Deny access to the storage getter for one reload without touching the saved cart.
+  await page.evaluate(() => { window.name = "block-storage-once"; });
+  await page.addInitScript(() => {
+    if (window.name !== "block-storage-once") return;
+    window.name = "";
+    Object.defineProperty(window, "sessionStorage", {
+      get() { throw new DOMException("Storage blocked", "SecurityError"); }
+    });
+  });
+  await page.reload();
+  await add.waitFor();
+  const warning = page.getByRole("status").filter({ hasText: /允许.*存储.*刷新/ });
+  await warning.waitFor();
+  assert.ok(await add.isDisabled());
+  await button("咖啡豆").click();
+  assert.equal(await add.count(), 0);
+  assert.ok(await button("加入购物袋 暮色 · 曼特宁").isDisabled());
+  assert.ok(await button("提交演示订单").isDisabled());
+
+  await page.reload();
+  await button("减少 暖阳 · 云南").waitFor();
+  assert.ok(await warning.isHidden());
+  assert.equal(await page.locator("#count").innerText(), "1");
+  assert.ok(await button("提交演示订单").isEnabled());
+  await button("清空").click();
 }

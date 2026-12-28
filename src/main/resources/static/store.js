@@ -10,8 +10,19 @@ let products = [], filter = "全部", busy = false;
 let inventoryStale = false;
 let latestLoad = 0;
 let latestLookup = 0;
-let cart = JSON.parse(sessionStorage.getItem(storageKey) || '{"items":{},"key":null}');
-let lastOrder = sessionStorage.getItem("guli-receipt");
+let cart = {items: {}, key: null};
+let lastOrder = null;
+let storageBlocked = false;
+try {
+  const saved = sessionStorage.getItem(storageKey);
+  lastOrder = sessionStorage.getItem("guli-receipt");
+  if (saved) cart = JSON.parse(saved);
+} catch (error) {
+  if (error.name !== "SecurityError") throw error;
+  // Never overwrite a cart or pending retry key that we could not read.
+  storageBlocked = true;
+  $("#storage-error").hidden = false;
+}
 
 function node(tag, text, className = "") {
   const el = document.createElement(tag);
@@ -71,7 +82,7 @@ function render() {
       const add = card.querySelector(".add");
       add.id = "add-" + p.id;
       add.setAttribute("aria-label", "加入购物袋 " + p.name);
-      add.disabled = busy || full;
+      add.disabled = storageBlocked || busy || full;
       add.onclick = () => change(p.id, 1);
       catalog.append(card);
     }
@@ -95,11 +106,13 @@ function render() {
       list.append(node("p", "库存仅剩 " + p.stock + " 件，请调整数量", "sub"));
     }
   }
-  if (!count) {
+  if (storageBlocked) {
+    list.textContent = "暂时无法读取购物袋";
+  } else if (!count) {
     list.innerHTML = '<div class="empty"><svg width="62" height="60" viewBox="0 0 62 60" fill="none" aria-hidden="true"><circle cx="31" cy="30" r="30" fill="#f3f0e6"/><path d="M17 23h28l2 25H15zM24 28V18a7 7 0 0 1 14 0v10M26 35q5 7 10 0" stroke="#557365" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>选一款喜欢的咖啡吧</div>';
   }
-  $("#count").textContent = count;
-  $("#sum").textContent = money(total);
+  $("#count").textContent = storageBlocked ? "—" : count;
+  $("#sum").textContent = storageBlocked ? "—" : money(total);
   // A pending order can be retried with its original key even if the stock refresh failed.
   $("#checkout").disabled = busy || shortage || !count || (inventoryStale && !cart.key);
   $("#catalog-error").hidden = !inventoryStale;
