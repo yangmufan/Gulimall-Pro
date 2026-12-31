@@ -63,7 +63,10 @@ function render() {
   const focused = $("#products button:focus-visible, #items button:focus-visible, #clear:focus-visible");
   catalog.replaceChildren();
   list.replaceChildren();
-  let count = 0, total = 0, shortage = false;
+  // Checkout submits every saved item, even if the catalog response omitted a product.
+  const missing = new Set(Object.keys(cart.items));
+  const count = Object.values(cart.items).reduce((sum, quantity) => sum + quantity, 0);
+  let total = 0, shortage = false;
   for (const p of products) {
     const quantity = cart.items[p.id] || 0;
     const full = quantity >= Math.min(99, p.stock);
@@ -87,7 +90,7 @@ function render() {
       catalog.append(card);
     }
     if (!quantity) continue;
-    count += quantity;
+    missing.delete(String(p.id));
     total += quantity * p.priceCents;
     const row = node("div", "", "step");
     const minus = node("button", "−"), plus = node("button", "+");
@@ -106,16 +109,20 @@ function render() {
       list.append(node("p", "库存仅剩 " + p.stock + " 件，请调整数量", "sub"));
     }
   }
+  for (const id of missing) {
+    list.append(node("p", "商品 #" + id + " × " + cart.items[id] + "（商品信息未加载）", "sub"));
+  }
+  const incomplete = missing.size > 0;
   if (storageBlocked) {
     list.textContent = "暂时无法读取购物袋";
   } else if (!count) {
     list.innerHTML = '<div class="empty"><svg width="62" height="60" viewBox="0 0 62 60" fill="none" aria-hidden="true"><circle cx="31" cy="30" r="30" fill="#f3f0e6"/><path d="M17 23h28l2 25H15zM24 28V18a7 7 0 0 1 14 0v10M26 35q5 7 10 0" stroke="#557365" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>选一款喜欢的咖啡吧</div>';
   }
   $("#count").textContent = storageBlocked ? "—" : count;
-  $("#sum").textContent = storageBlocked ? "—" : money(total);
+  $("#sum").textContent = storageBlocked || incomplete ? "—" : money(total);
   // A pending order can be retried with its original key even if the stock refresh failed.
-  $("#checkout").disabled = busy || shortage || !count || (inventoryStale && !cart.key);
-  $("#catalog-error").hidden = !inventoryStale;
+  $("#checkout").disabled = busy || shortage || !count || incomplete || (inventoryStale && !cart.key);
+  $("#catalog-error").hidden = !inventoryStale && !incomplete;
   $("#checkout").textContent = busy ? "正在提交…" : cart.key ? "重试并确认原订单" : "提交演示订单";
   $("#clear").disabled = busy || !count;
   $("#recent").hidden = !lastOrder;

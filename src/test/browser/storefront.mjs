@@ -20,6 +20,7 @@ try {
     const heading = page.getByRole("heading", { name: "购物袋", exact: true });
 
     await verifyBlockedStorage(page, button);
+    await verifyIncompleteCatalog(page, button);
     await button("挂耳包").press("Enter");
     await add.press("Enter");
     await focused(add);
@@ -147,5 +148,42 @@ async function verifyBlockedStorage(page, button) {
   assert.ok(await warning.isHidden());
   assert.equal(await page.locator("#count").innerText(), "1");
   assert.ok(await button("提交演示订单").isEnabled());
+  await button("清空").click();
+}
+
+async function verifyIncompleteCatalog(page, button) {
+  const catalog = base + "/api/products";
+  const checkout = button("提交演示订单");
+  const refresh = button("重新加载商品");
+  await button("加入购物袋 晨雾 · 耶加雪菲").click();
+  await button("加入购物袋 晨雾 · 耶加雪菲").click();
+  await button("加入购物袋 暖阳 · 云南").click();
+  assert.equal(await page.locator("#sum").innerText(), "¥215.50");
+
+  // Restore the saved cart with a missing product, then with no catalog at all.
+  const products = await (await page.request.get(catalog)).json();
+  await page.route(catalog, route => route.fulfill({ json: products.filter(p => p.id !== 5) }), { times: 1 });
+  await page.reload();
+  await button("减少 晨雾 · 耶加雪菲").waitFor();
+  assert.ok(await checkout.isDisabled(), "Do not submit a cart with a partial total");
+  assert.match(await page.locator("#items").innerText(), /商品 #5 × 1/);
+  assert.equal(await page.locator("#count").innerText(), "3");
+  assert.equal(await page.locator("#sum").innerText(), "—");
+  await refresh.waitFor();
+
+  await page.route(catalog, route => route.abort("connectionreset"), { times: 1 });
+  await page.reload();
+  await refresh.waitFor();
+  await button("挂耳包").click();
+  assert.match(await page.locator("#items").innerText(), /商品 #1 × 2/);
+  assert.equal(await page.locator("#count").innerText(), "3");
+  assert.equal(await page.locator("#sum").innerText(), "—");
+  assert.ok(await checkout.isDisabled());
+
+  await refresh.click();
+  await refresh.waitFor({ state: "hidden" });
+  assert.equal(await page.locator("#count").innerText(), "3");
+  assert.equal(await page.locator("#sum").innerText(), "¥215.50");
+  assert.ok(await checkout.isEnabled());
   await button("清空").click();
 }
