@@ -12,11 +12,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -134,33 +136,65 @@ class StoreTest {
         order(UUID.randomUUID(), "[{\"productId\":999,\"quantity\":1}]").andExpect(status().isConflict());
     }
 
+    private record Attempt(UUID key, String items) {}
+
     @Test
     void onlyOneBuyerGetsLastUnit() throws Exception {
-        assertThat(race(UUID.randomUUID(), UUID.randomUUID())).containsExactlyInAnyOrder(201, 409);
+        var responses = raceForLastUnit(new Attempt(UUID.randomUUID(), LAST), new Attempt(UUID.randomUUID(), LAST));
+        assertThat(responses).extracting(MockHttpServletResponse::getStatus).containsExactlyInAnyOrder(201, 409);
     }
 
     @Test
     void simultaneousRetriesProduceOneReceipt() throws Exception {
-        UUID key = UUID.randomUUID();
-        assertThat(race(key, key)).containsExactlyInAnyOrder(201, 200);
+        var attempt = new Attempt(UUID.randomUUID(), LAST);
+        var responses = raceForLastUnit(attempt, attempt);
+        assertThat(responses).extracting(MockHttpServletResponse::getStatus).containsExactlyInAnyOrder(201, 200);
+        assertThat(json.readTree(responses.get(0).getContentAsByteArray()))
+                .isEqualTo(json.readTree(responses.get(1).getContentAsByteArray()));
     }
 
-    List<Integer> race(UUID first, UUID second) throws Exception {
+    @Test
+    void competingReversedCartsRollBackTheEntireLosingOrder() throws Exception {
+        // Product 1 has enough stock for both buyers. Only product 6 can cause a conflict.
+        var first = new Attempt(UUID.randomUUID(),
+                "[{\"productId\":1,\"quantity\":1},{\"productId\":6,\"quantity\":1}]");
+        var second = new Attempt(UUID.randomUUID(),
+                "[{\"productId\":6,\"quantity\":1},{\"productId\":1,\"quantity\":2}]");
+        var responses = raceForLastUnit(first, second);
+        assertThat(responses).extracting(MockHttpServletResponse::getStatus).containsExactlyInAnyOrder(201, 409);
+
+        boolean firstWon = responses.get(0).getStatus() == 201;
+        int sold = firstWon ? 1 : 2;
+        var created = responses.get(firstWon ? 0 : 1);
+        var receipt = json.readValue(created.getContentAsByteArray(), StoreService.Receipt.class);
+        assertThat(receipt.lines()).extracting(StoreService.Line::productId, StoreService.Line::quantity)
+                .containsExactlyInAnyOrder(tuple(1, sold), tuple(6, 1));
+        assertThat(receipt.totalCents()).isEqualTo(8800L * sold + 5900L);
+        assertThat(stock(1)).isEqualTo(12 - sold);
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM order_lines", Integer.class)).isEqualTo(2);
+
+        // The losing buyer can remove the sold-out product and reuse the rolled-back key.
+        UUID released = firstWon ? second.key() : first.key();
+        int remainingQuantity = firstWon ? 2 : 1;
+        order(released, "[{\"productId\":1,\"quantity\":%d}]".formatted(remainingQuantity))
+                .andExpect(status().isCreated());
+        assertThat(stock(1)).isEqualTo(9);
+        assertThat(stock(6)).isZero();
+    }
+
+    private List<MockHttpServletResponse> raceForLastUnit(Attempt first, Attempt second) throws Exception {
         var gate = new CyclicBarrier(2);
         var pool = Executors.newFixedThreadPool(2);
         try {
-            var futures = List.of(first, second).stream().map(key -> pool.submit(() -> {
+            var futures = List.of(first, second).stream().map(attempt -> pool.submit(() -> {
                 gate.await(5, TimeUnit.SECONDS);
-                return order(key, LAST).andReturn().getResponse();
+                return order(attempt.key(), attempt.items()).andReturn().getResponse();
             })).toList();
             var a = futures.get(0).get(15, TimeUnit.SECONDS);
             var b = futures.get(1).get(15, TimeUnit.SECONDS);
             assertThat(stock(6)).isZero();
             assertThat(db.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isOne();
-            if (first.equals(second)) {
-                assertThat(json.readTree(a.getContentAsByteArray())).isEqualTo(json.readTree(b.getContentAsByteArray()));
-            }
-            return List.of(a.getStatus(), b.getStatus());
+            return List.of(a, b);
         } finally {
             pool.shutdownNow();
         }

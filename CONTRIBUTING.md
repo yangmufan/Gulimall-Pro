@@ -11,6 +11,16 @@
 3. 运行 `./mvnw clean verify` 和 `python3 scripts/race.py`。修改前端时另运行 `node --check src/main/resources/static/store.js`，并在桌面和窄屏浏览器验证购物袋、分类切换和结算。
 4. 修改接口或示例数据后，同步更新中文与英文示例。请勿提交 IDE 配置、构建产物和本机密钥。
 
+## 多商品订单的并发回滚测试
+
+两位买家同时争抢最后一盒「远山」，还分别购买 1 袋和 2 袋「晨雾」。两个请求中的商品顺序相反。可单独运行这项集成测试。
+
+~~~sh
+./mvnw '-Dtest=StoreTest#competingReversedCartsRollBackTheEntireLosingOrder' test
+~~~
+
+任意一位买家都可能成功。测试根据返回 201 的请求核对回执、金额和库存，确认数据库里只有一张订单和两条明细。收到 409 的买家移除「远山」后，用原请求编号再次下单应成功。此时两位买家合计购买 3 袋「晨雾」，库存应从 12 降至 9。
+
 ## 购物袋键盘与回执恢复测试
 
 完成 Maven 构建后，可用 Node.js 20 及以上版本和已安装的 Google Chrome 运行以下命令。
