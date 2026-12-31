@@ -54,7 +54,13 @@ export async function verifyRecovery(page, base, { sellOut, offlineRefresh = fal
         return response;
       };
     });
-    await Promise.all([page.waitForResponse(catalog), refresh.click()]);
+    const [manual] = await Promise.all([page.waitForResponse(catalog), refresh.click()]);
+    // A failed refresh would also keep checkout disabled, masking a stale-response bug.
+    assert.equal(manual.status(), 200, "The delayed refresh must return a successful catalog response");
+    const snapshot = await manual.json();
+    assert.ok(Array.isArray(snapshot), "The delayed refresh must contain a product list");
+    assert.equal(snapshot.find(p => p.id === productId)?.stock, remaining,
+      "The delayed catalog must include the stock after the first checkout");
     await page.route(catalog, route => route.abort("connectionreset"), { times: 1 });
   } else {
     await page.reload();
