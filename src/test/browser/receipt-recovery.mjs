@@ -68,6 +68,31 @@ export async function verifyRecovery(page, base, { sellOut, offlineRefresh = fal
   await retry.waitFor();
   assert.equal(await page.locator("#count").innerText(), String(quantity));
   if (sellOut) assert.ok(await add.isDisabled());
+  if (!offlineRefresh) {
+    // Losing storage access mid-session must not discard the pending checkout key.
+    const saved = await page.evaluate(() => sessionStorage.getItem("guli-cart-v1"));
+    await page.evaluate(() => {
+      const descriptor = Object.getOwnPropertyDescriptor(window, "sessionStorage");
+      window.restoreStorage = () => {
+        Object.defineProperty(window, "sessionStorage", descriptor);
+        delete window.restoreStorage;
+      };
+      Object.defineProperty(window, "sessionStorage", {
+        configurable: true,
+        get() { throw new DOMException("Storage blocked", "SecurityError"); }
+      });
+    });
+    try {
+      await button("清空").click();
+      await button("挂耳包").click();
+      assert.equal(await page.locator("#count").innerText(), String(quantity), "Failed clear lost cart items");
+      assert.match(await page.locator("#message").innerText(), /未清空/);
+      assert.ok(await retry.isEnabled());
+    } finally {
+      await page.evaluate(() => window.restoreStorage());
+    }
+    assert.equal(await page.evaluate(() => sessionStorage.getItem("guli-cart-v1")), saved);
+  }
   const [replay] = await Promise.all([
     page.waitForResponse(orders),
     offlineRefresh && page.waitForEvent("requestfailed", request => request.url() === catalog),

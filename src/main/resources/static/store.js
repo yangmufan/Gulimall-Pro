@@ -34,7 +34,11 @@ function node(tag, text, className = "") {
 // Only expose changes that can be recovered after a reload.
 function saveCart(next) {
   try {
-    sessionStorage.setItem(storageKey, JSON.stringify(next));
+    if (Object.keys(next.items).length === 0) {
+      sessionStorage.removeItem(storageKey);
+    } else {
+      sessionStorage.setItem(storageKey, JSON.stringify(next));
+    }
   } catch (error) {
     if (error.name !== "QuotaExceededError" && error.name !== "SecurityError") throw error;
     return false;
@@ -230,8 +234,12 @@ $("#recent").onclick = async () => {
   }
 };
 $("#clear").onclick = () => {
-  cart = {items: {}, key: null};
-  sessionStorage.removeItem(storageKey);
+  if (!saveCart({items: {}, key: null})) {
+    $("#message").textContent = cart.key
+      ? "购物袋未清空。请检查浏览器存储权限，保持购物袋不变并确认原订单。"
+      : "购物袋未清空，请检查浏览器存储权限后重试。";
+    return;
+  }
   $("#message").textContent = "";
   render();
 };

@@ -33,12 +33,14 @@ try {
     await page.keyboard.press("Enter");
     await page.keyboard.press("Enter");
     await focused(heading);
+    assert.equal(await page.evaluate(() => sessionStorage.getItem("guli-cart-v1")), null);
     assert.equal(await page.locator("#count").innerText(), "0");
 
     await button("加入购物袋 远山 · 花魁").press("Enter");
     await focused(page.getByRole("heading", { name: "远山 · 花魁" }));
     await button("清空").press("Enter");
     await focused(heading);
+    assert.equal(await page.evaluate(() => sessionStorage.getItem("guli-cart-v1")), null);
     await button("咖啡豆").press("Enter");
     await button("加入购物袋 暮色 · 曼特宁").press("Enter");
     const receipt = page.getByRole("dialog");
