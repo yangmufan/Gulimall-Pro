@@ -29,12 +29,14 @@ def start_server(process, log):
     deadline = time.monotonic() + 45
     while time.monotonic() < deadline and process.poll() is None:
         log.seek(0)
-        match = re.search(rb"Tomcat started on port (\d+)", log.read())
+        match = re.search(rb"Tomcat started on port (\d+)\s", log.read())
         if match:
             return "http://127.0.0.1:" + match[1].decode()
         time.sleep(0.1)
     log.seek(0)
-    raise RuntimeError(log.read().decode(errors="replace")[-3000:])
+    reason = ("Timed out waiting for the Tomcat port after 45 seconds" if process.returncode is None
+              else f"Server exited with code {process.returncode} before reporting its port")
+    raise RuntimeError(f"{reason}\n{log.read().decode(errors='replace')[-3000:]}")
 
 
 def product(base, product_id):
@@ -135,6 +137,9 @@ def main():
             process = subprocess.Popen([
                 "java", "-jar", str(jars[0]), "--server.port=0", "--server.address=127.0.0.1",
                 "--spring.datasource.url=jdbc:h2:mem:race;LOCK_TIMEOUT=10000",
+                # The test discovers its random port from this logger, even under a quiet root level.
+                "--logging.level.org.springframework.boot.web.embedded.tomcat.TomcatWebServer=INFO",
+                "--logging.pattern.console=%msg%n",
             ], cwd=directory, stdout=output, stderr=subprocess.STDOUT)
             try:
                 base = start_server(process, log)
